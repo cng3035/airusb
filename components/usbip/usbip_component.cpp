@@ -1649,7 +1649,11 @@ void USBIPComponent::loop() {
           char probe;
           int pn = recv(this->client_fd_, &probe, 1, MSG_PEEK | MSG_DONTWAIT);
           bool old_dead = pn == 0 || (pn < 0 && errno != EAGAIN && errno != EWOULDBLOCK);
-          if (same_ip || old_dead) {
+          uint32_t now_ms = millis();
+          uint32_t last_act = this->last_out_ms_.load(std::memory_order_relaxed);
+          bool old_idle = (now_ms - this->client_attached_ms_) >= 5000 &&
+                          (last_act == 0 || (now_ms - last_act) >= 5000);
+          if (same_ip || old_dead || old_idle) {
             fd_set rf;
             FD_ZERO(&rf);
             FD_SET(new_client, &rf);
@@ -1666,8 +1670,8 @@ void USBIPComponent::loop() {
             close(new_client);
             goto accept_done;
           }
-          ESP_LOGW(TAG, "Attach request from %s — preempting stale session (same_ip=%d old_dead=%d)",
-                   same_ip ? "same PC" : "new PC", same_ip, old_dead);
+          ESP_LOGW(TAG, "Attach request from %s — preempting session (same_ip=%d old_dead=%d old_idle=%d)",
+                   same_ip ? "same PC" : "new PC", same_ip, old_dead, old_idle);
         }
         // Previous session was idle (connected but never attached) — safe to replace
         ESP_LOGW(TAG, "New client connecting — replacing idle stale connection");
@@ -2453,6 +2457,7 @@ bool USBIPComponent::handle_import_request_() {
 
   if (success) {
     this->client_state_ = CLIENT_STATE_ATTACHED;
+    this->client_attached_ms_ = millis();
     ESP_LOGI(TAG, "Device attached to client, waiting for URBs");
     g_session_dirty = false;
 

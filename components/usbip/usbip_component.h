@@ -237,6 +237,7 @@ class USBIPComponent : public Component {
   int server_fd_{-1};
   int client_fd_{-1};
   ClientState client_state_{CLIENT_STATE_IDLE};
+  uint32_t client_attached_ms_{0};
 
   // USB device state
   USBDevice usb_device_;

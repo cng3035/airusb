@@ -3075,6 +3075,10 @@ bool USBIPComponent::handle_bulk_transfer_(uint32_t seqnum, uint32_t ep, uint32_
   }
 
   // Detect start of new print job (first bulk OUT after idle)
+  if (direction == 0 && length > 0) {
+    uint32_t now = millis();
+    this->last_out_ms_.store(now ? now : 1, std::memory_order_relaxed);
+  }
   if (direction == 0 && !job_active) {
     job_active = true;
     job_bytes_out = 0;

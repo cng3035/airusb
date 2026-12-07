@@ -3078,6 +3078,7 @@ bool USBIPComponent::handle_bulk_transfer_(uint32_t seqnum, uint32_t ep, uint32_
   if (direction == 0 && length > 0) {
     uint32_t now = millis();
     this->last_out_ms_.store(now ? now : 1, std::memory_order_relaxed);
+    this->bytes_out_.fetch_add(length, std::memory_order_relaxed);
   }
   if (direction == 0 && !job_active) {
     job_active = true;
@@ -3735,6 +3736,7 @@ void USBIPComponent::send_urb_response_(uint32_t seqnum, int32_t status,
     if (status == 0) {
       uint32_t now = millis();
       this->last_out_ms_.store(now ? now : 1, std::memory_order_relaxed);
+      this->bytes_in_.fetch_add(length, std::memory_order_relaxed);
     }
     this->write_bytes_(data, length);
   }

@@ -166,11 +166,14 @@ class USBIPComponent : public Component {
   void set_vbus_pin(int pin) { this->vbus_pin_ = pin; }
   void set_usb_audio(bool en) { this->usb_audio_ = en; }
 
-  /// Returns true if bulk OUT data was received within the last window_ms milliseconds.
+  /// Returns true if bulk OUT or IN data was transferred within the last window_ms milliseconds.
   bool is_printing(uint32_t window_ms = 250) const {
     uint32_t last = this->last_out_ms_.load(std::memory_order_relaxed);
     return last != 0 && (millis() - last) < window_ms;
   }
+
+  uint64_t get_bytes_out() const { return this->bytes_out_.load(std::memory_order_relaxed); }
+  uint64_t get_bytes_in() const { return this->bytes_in_.load(std::memory_order_relaxed); }
 
   // USB Host callbacks
   void on_device_connected(uint8_t dev_addr);
@@ -243,8 +246,10 @@ class USBIPComponent : public Component {
   // Deferred USB host + server start — waits until the network is up
   bool usb_deferred_init_done_{false};
 
-  // Timestamp (millis) of the most recent Bulk OUT transfer for activity indication
+  // Timestamp (millis) of the most recent Bulk OUT/IN transfer for activity indication
   std::atomic<uint32_t> last_out_ms_{0};
+  std::atomic<uint64_t> bytes_out_{0};
+  std::atomic<uint64_t> bytes_in_{0};
 };
 
 // Global component reference for callbacks

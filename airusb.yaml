@@ -101,6 +101,8 @@ logger:
     # the 115200-baud log path, the logger blocks the main loop for >30 s and the
     # task watchdog resets the unit.
     usbip: INFO
+    light: WARN
+    sensor: WARN
 
 ota:
   - platform: esphome
@@ -108,8 +110,10 @@ ota:
 
 external_components:
   - source:
-      type: local
-      path: ./components
+      type: git
+      url: https://github.com/cng3035/airusb
+      ref: main
+      path: components
     components: [usbip]
 
 web_server:
@@ -131,11 +135,127 @@ mdns:
 
 # USB/IP server — starts once Wi-Fi is connected
 usbip:
+  id: airusb_server
   port: 3240
   vbus_pin: ${vbus_gpio}
   # usb_audio: true   # experimental: USB DACs / headsets (see README)
 
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    rgb_order: GRB
+    pin: GPIO48
+    num_leds: 1
+    chipset: WS2812
+    name: "Onboard RGB LED"
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static bool was_printing = false;
+          static bool led_on = false;
+          static float hue = 0.0f;
+          if (id(airusb_server)->is_printing()) {
+            was_printing = true;
+            led_on = !led_on;
+            if (led_on) {
+              hue += 0.45f;
+              if (hue >= 6.0f) hue -= 6.0f;
+              int sector = (int) hue;
+              float f = hue - sector;
+              float r = 0.0f, g = 0.0f, b = 0.0f;
+              switch (sector) {
+                case 0: r = 1.0f; g = f; break;
+                case 1: r = 1.0f - f; g = 1.0f; break;
+                case 2: g = 1.0f; b = f; break;
+                case 3: g = 1.0f - f; b = 1.0f; break;
+                case 4: b = 1.0f; r = f; break;
+                default: r = 1.0f; b = 1.0f - f; break;
+              }
+              auto call = id(status_led)->turn_on();
+              call.set_transition_length(0);
+              call.set_rgb(r, g, b);
+              call.set_brightness(0.6f);
+              call.perform();
+            } else {
+              auto call = id(status_led)->turn_off();
+              call.set_transition_length(0);
+              call.perform();
+            }
+          } else if (was_printing) {
+            was_printing = false;
+            led_on = false;
+            auto call = id(status_led)->turn_off();
+            call.set_transition_length(0);
+            call.perform();
+          }
+
 sensor:
+  - platform: template
+    name: "USB Data Out"
+    unit_of_measurement: "kB"
+    device_class: data_size
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: 5s
+    filters:
+      - delta: 0.1
+    lambda: |-
+      return (float) id(airusb_server)->get_bytes_out() / 1000.0f;
+  - platform: template
+    name: "USB Data In"
+    unit_of_measurement: "kB"
+    device_class: data_size
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: 5s
+    filters:
+      - delta: 0.1
+    lambda: |-
+      return (float) id(airusb_server)->get_bytes_in() / 1000.0f;
+  - platform: template
+    name: "USB Throughput Out"
+    unit_of_measurement: "kB/s"
+    device_class: data_rate
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 2s
+    filters:
+      - delta: 0.1
+    lambda: |-
+      static uint64_t last_bytes = 0;
+      static uint32_t last_ms = 0;
+      uint64_t now_bytes = id(airusb_server)->get_bytes_out();
+      uint32_t now_ms = millis();
+      float rate = 0.0f;
+      if (last_ms != 0 && now_ms > last_ms) {
+        rate = (float) (now_bytes - last_bytes) / (float) (now_ms - last_ms);
+      }
+      last_bytes = now_bytes;
+      last_ms = now_ms;
+      return rate;
+  - platform: template
+    name: "USB Throughput In"
+    unit_of_measurement: "kB/s"
+    device_class: data_rate
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 2s
+    filters:
+      - delta: 0.1
+    lambda: |-
+      static uint64_t last_bytes = 0;
+      static uint32_t last_ms = 0;
+      uint64_t now_bytes = id(airusb_server)->get_bytes_in();
+      uint32_t now_ms = millis();
+      float rate = 0.0f;
+      if (last_ms != 0 && now_ms > last_ms) {
+        rate = (float) (now_bytes - last_bytes) / (float) (now_ms - last_ms);
+      }
+      last_bytes = now_bytes;
+      last_ms = now_ms;
+      return rate;
   - platform: uptime
     name: "Uptime"
     update_interval: 60s

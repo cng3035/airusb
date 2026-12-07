@@ -3739,8 +3739,10 @@ void USBIPComponent::send_urb_response_(uint32_t seqnum, int32_t status,
 
   if (data && length > 0) {
     if (status == 0) {
-      uint32_t now = millis();
-      this->last_out_ms_.store(now ? now : 1, std::memory_order_relaxed);
+      if (length >= 64) {
+        uint32_t now = millis();
+        this->last_out_ms_.store(now ? now : 1, std::memory_order_relaxed);
+      }
       this->bytes_in_.fetch_add(length, std::memory_order_relaxed);
     }
     this->write_bytes_(data, length);

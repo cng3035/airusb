@@ -3203,10 +3203,11 @@ bool USBIPComponent::handle_bulk_transfer_(uint32_t seqnum, uint32_t ep, uint32_
       item.data     = copy_data;
 
       // Poll the queue with short waits so we can feed the task watchdog
-      // and detect g_force_disconnect without blocking for a full 10 seconds.
+      // and detect g_force_disconnect without blocking. Allow up to 30s for
+      // laser printer fuser warm-up.
       bool queued = false;
       uint32_t q_start = millis();
-      while ((millis() - q_start) < 10000) {
+      while ((millis() - q_start) < 30000) {
         if (xQueueSend(s_bulk_out_queue, &item, pdMS_TO_TICKS(100)) == pdTRUE) {
           queued = true;
           break;
@@ -3827,14 +3828,12 @@ void USBIPComponent::disconnect_client_() {
   g_job_transfers_out = 0;
 
   // Flush any queued bulk OUT data — but WAIT for natural drain first.
-  // Windows sends all print data, gets fake-ACKs, then closes the TCP
-  // connection. The USB task may still be processing queued chunks. If we
-  // flush immediately, the tail of the print job is lost and the printer
-  // never ejects the page. Wait up to 5s for the queue to drain naturally.
+  // Allow up to 30s so a laser printer can warm up its fuser and drain
+  // the tail of the job before we flush.
   if (s_bulk_out_queue) {
     uint32_t drain_start = millis();
     while (uxQueueMessagesWaiting(s_bulk_out_queue) > 0 &&
-           (millis() - drain_start) < 5000) {
+           (millis() - drain_start) < 30000) {
       esp_task_wdt_reset();
       vTaskDelay(pdMS_TO_TICKS(10));
     }

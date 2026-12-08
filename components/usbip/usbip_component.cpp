@@ -3837,9 +3837,15 @@ void USBIPComponent::disconnect_client_() {
       esp_task_wdt_reset();
       vTaskDelay(pdMS_TO_TICKS(10));
     }
-    // Flush anything still remaining (e.g. after a STALL/error)
+  }
+  bool bulk_out_clean = (s_bulk_out_queue == nullptr || uxQueueMessagesWaiting(s_bulk_out_queue) == 0) &&
+                        !s_espapi_out_inflight;
+
+  // Flush any remaining queued bulk OUT data if drain timed out
+  if (s_bulk_out_queue) {
     BulkOutItem item;
     while (xQueueReceive(s_bulk_out_queue, &item, 0) == pdTRUE) {
+      bulk_out_clean = false;
       if (item.data) free(item.data);
     }
   }
@@ -3886,17 +3892,22 @@ void USBIPComponent::disconnect_client_() {
       xSemaphoreTake(s_espapi_out_sem, pdMS_TO_TICKS(200));
     }
 
-    // Phase 1: halt+flush all endpoints to cancel orphaned transfers
+    // Phase 1: halt+flush endpoints to cancel orphaned transfers.
+    // Skip Bulk OUT if it drained cleanly so host and printer DATA toggles stay in sync.
     for (uint8_t i = 0; i < this->usb_device_.num_endpoints && i < 16; i++) {
       uint8_t ep_addr = this->usb_device_.endpoints[i].address;
+      uint8_t ep_type = this->usb_device_.endpoints[i].attributes & 0x03;
+      if (bulk_out_clean && (ep_addr & 0x80) == 0 && ep_type == 0x02) continue;
       safe_ep_halt(usb_device_hdl, ep_addr);
       safe_ep_flush(usb_device_hdl, ep_addr);
     }
     vTaskDelay(pdMS_TO_TICKS(50));  // USB daemon processes cancellation callbacks
 
-    // Phase 2: clear all endpoints (sends CLEAR_FEATURE, resets DATA toggle)
+    // Phase 2: clear endpoints (resets host DATA toggle)
     for (uint8_t i = 0; i < this->usb_device_.num_endpoints && i < 16; i++) {
       uint8_t ep_addr = this->usb_device_.endpoints[i].address;
+      uint8_t ep_type = this->usb_device_.endpoints[i].attributes & 0x03;
+      if (bulk_out_clean && (ep_addr & 0x80) == 0 && ep_type == 0x02) continue;
       safe_ep_clear(usb_device_hdl, ep_addr);
     }
     vTaskDelay(pdMS_TO_TICKS(20));
